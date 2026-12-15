@@ -51,6 +51,11 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertIn("6/6 cases PASS", p.stdout)
 
+    def test_non_finite_input_exits_nonzero(self):
+        p = run("transfer", "--idss", "nan", "--vp", "-4")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("finite", p.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

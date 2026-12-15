@@ -3,6 +3,8 @@
 Unit contract: current mA, resistance kOhm, voltage V, so ID*RS is volts.
 """
 
+import math
+
 from src.jfet_model import validate_transfer_params
 
 WARNING_STATUS = "WARNING - model not applicable"
@@ -17,6 +19,11 @@ def validate_bias_params(
     vp_v: float,
 ) -> None:
     """Reject supplies/resistances/devices outside this lab's model."""
+    if not all(
+        math.isfinite(value)
+        for value in (vdd_v, rd_kohm, rs_kohm, idss_ma, vp_v)
+    ):
+        raise ValueError("VDD, RD, RS, IDSS and VP must be finite numbers")
     if vdd_v <= 0:
         raise ValueError("VDD must be > 0 V")
     if rd_kohm < 0:

@@ -42,6 +42,14 @@ class TestTransfer(unittest.TestCase):
         self.assertEqual(curve[-1][0], 0.0)
         self.assertAlmostEqual(curve[-1][1], 8.0, places=6)
 
+    def test_non_finite_inputs_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_transfer_params(float("nan"), -4.0)
+        with self.assertRaises(ValueError):
+            validate_transfer_params(8.0, float("inf"))
+        with self.assertRaises(ValueError):
+            transfer_current(8.0, -4.0, float("nan"))
+
 
 if __name__ == "__main__":
     unittest.main()

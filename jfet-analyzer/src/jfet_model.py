@@ -3,11 +3,14 @@
 Unit contract: current in mA, voltage in V. VP is negative.
 """
 
+import math
 from typing import Literal
 
 
 def validate_transfer_params(idss_ma: float, vp_v: float) -> None:
     """Reject device parameters outside the N-channel JFET model."""
+    if not (math.isfinite(idss_ma) and math.isfinite(vp_v)):
+        raise ValueError("IDSS and VP must be finite numbers")
     if idss_ma <= 0:
         raise ValueError("IDSS must be > 0 mA")
     if vp_v >= 0:
@@ -24,6 +27,8 @@ def transfer_region(vp_v: float, vgs_v: float) -> Literal["shockley", "cutoff"]:
 def transfer_current(idss_ma: float, vp_v: float, vgs_v: float) -> float:
     """Return ID in mA. Shockley for VP <= VGS <= 0, else cutoff or error."""
     validate_transfer_params(idss_ma, vp_v)
+    if not math.isfinite(vgs_v):
+        raise ValueError("VGS must be a finite number")
     if vgs_v > 0:
         raise ValueError("VGS must be <= 0 V for this lab")
     if transfer_region(vp_v, vgs_v) == "cutoff":

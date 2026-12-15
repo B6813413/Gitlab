@@ -34,6 +34,12 @@ class TestSelfBias(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_bias_params(15.0, -1.0, 1.0, 8.0, -4.0)
 
+    def test_non_finite_bias_inputs_rejected(self):
+        with self.assertRaises(ValueError):
+            solve_self_bias(float("nan"), 2.0, 1.0, 8.0, -4.0)
+        with self.assertRaises(ValueError):
+            solve_self_bias(15.0, 2.0, float("inf"), 8.0, -4.0)
+
 
 if __name__ == "__main__":
     unittest.main()
