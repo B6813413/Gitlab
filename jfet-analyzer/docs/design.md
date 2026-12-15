@@ -1,95 +1,95 @@
-# Lab 05 — JFET Analyzer: Software Design
+# Lab 05 — JFET Analyzer: การออกแบบซอฟต์แวร์
 
-> Status: **Design reviewed and approved by me** — I chose a CLI with two small, separate modules so each equation can be tested against a hand calculation before the next one is added. The unit contract (mA / kΩ / V) is fixed for the whole program, and the solver is bounded to the physical interval rather than trusting a quadratic root.
+> สถานะ: **Design reviewed and approved by me** (ออกแบบและอนุมัติโดยผมเอง) — ผมเลือกใช้ CLI ที่แยกโมดูลเป็นส่วนเล็ก ๆ สองส่วน เพื่อให้สมการแต่ละสมการตรวจเทียบกับการคำนวณด้วยมือได้ก่อนจะเพิ่มสมการถัดไป สัญญาหน่วย (mA / kΩ / V) ถูกกำหนดไว้ตายตัวสำหรับโปรแกรมทั้งระบบ และตัวแก้สมการถูกจำกัดให้อยู่ในช่วงทางฟิสิกส์ แทนที่จะเชื่อรากจากสมการกำลังสองโดยไม่ตรวจ
 
-## Problem Statement
+## Problem Statement (ปัญหาที่ต้องแก้)
 
-A second-year EE student needs to compute the DC transfer characteristic and the DC self-bias operating point of one N-channel JFET from device and resistor values. The tool must show units, reject values outside the model, and warn when the ideal saturation model does not apply, so the student can trust and explain every number.
+นักศึกษาปี 2 สาขาวิศวกรรมไฟฟ้าต้องการคำนวณลักษณะถ่ายโอน DC และจุดทำงานแบบไบอัสเอง DC ของ N-channel JFET หนึ่งตัว จากค่าพารามิเตอร์ของอุปกรณ์และค่าตัวต้านทาน เครื่องมือต้องแสดงหน่วย ปฏิเสธค่าที่อยู่นอกแบบจำลอง และแจ้งเตือนเมื่อแบบจำลองอิ่มตัวแบบอุดมคติใช้ไม่ได้ เพื่อให้นักศึกษาเชื่อถือและอธิบายตัวเลขทุกค่าได้
 
-## Assumptions and model limits (reference)
+## ข้อสมมติและขอบเขตของแบบจำลอง (ใช้ตรวจสอบ)
 
-- N-channel JFET only. `VP = VGS(off) < 0`.
-- Transfer: `ID = IDSS · (1 − VGS/VP)²`, valid for `VP ≤ VGS ≤ 0`.
-- `VGS ≤ VP` → cutoff (`ID ≈ 0`). `VGS > 0` → outside lab scope, reject.
-- Self-bias: `VG ≈ 0` (`IG ≈ 0`), `VGS = −ID·RS`, `VD = VDD − ID·RD`, `VDS = VDD − ID·(RD + RS)`.
-- Saturation check: `VDS ≥ VGS − VP`. If it fails, show `WARNING — model not applicable`; never claim a valid Q-point.
+- เฉพาะ N-channel JFET เท่านั้น โดย `VP = VGS(off) < 0`
+- ถ่ายโอน: `ID = IDSS · (1 − VGS/VP)²` ใช้ได้เฉพาะ `VP ≤ VGS ≤ 0`
+- `VGS ≤ VP` → ภาวะตัด (`ID ≈ 0`); `VGS > 0` → อยู่นอกขอบเขต Lab ให้ปฏิเสธ
+- ไบอัสเอง: `VG ≈ 0` (`IG ≈ 0`), `VGS = −ID·RS`, `VD = VDD − ID·RD`, `VDS = VDD − ID·(RD + RS)`
+- ตรวจภาวะอิ่มตัว: `VDS ≥ VGS − VP` ถ้าไม่ผ่านให้แสดง `WARNING - model not applicable` และห้ามอ้างว่าเป็น Q-point ที่ถูกต้อง
 
-## Functional Requirements
+## Functional Requirements (ข้อกำหนดเชิงฟังก์ชัน)
 
-| ID | Requirement | Input | Output |
-|----|-------------|-------|--------|
-| FR-01 | Compute transfer current with region handling | `IDSS` (mA), `VP` (V < 0), `VGS` (V) | `ID` (mA) plus region (`shockley` / `cutoff`); error for invalid input |
-| FR-02 | Generate and plot the transfer curve | `IDSS`, `VP`, sample count | Table of (`VGS`, `ID`) from `VP` to 0 and `ID (mA)` vs `VGS (V)` PNG with labelled axes and units |
-| FR-03 | Solve the self-bias Q-point | `VDD` (V), `RD` (kΩ), `RS` (kΩ), `IDSS`, `VP` | `IDQ`, `VGSQ`, `VDQ`, `VSQ`, `VDSQ`, `VDS_min`, status (`valid` / `WARNING`), units |
-| FR-04 | Replay the acceptance cases | none | Table of J1–J6 with Input → Expected → Observed → PASS/FAIL and exit code 0 only when all pass |
+| รหัส | ข้อกำหนด | ข้อมูลเข้า | ผลลัพธ์ |
+|------|-----------|------------------|---------|
+| FR-01 | คำนวณกระแสถ่ายโอน พร้อมแยกช่วงการทำงาน | `IDSS` (mA), `VP` (V < 0), `VGS` (V) | `ID` (mA) พร้อมช่วง (`shockley` / `cutoff`); error ถ้าข้อมูลเข้าไม่ถูกต้อง |
+| FR-02 | สร้างและพล็อตกราฟถ่ายโอน | `IDSS`, `VP`, จำนวนจุดตัวอย่าง | ตาราง (`VGS`, `ID`) ตั้งแต่ `VP` ถึง 0 และไฟล์ PNG `ID (mA)` เทียบ `VGS (V)` ที่มีชื่อแกนและหน่วยครบ |
+| FR-03 | แก้หาจุดทำงาน Q แบบไบอัสเอง | `VDD` (V), `RD` (kΩ), `RS` (kΩ), `IDSS`, `VP` | `IDQ`, `VGSQ`, `VDQ`, `VSQ`, `VDSQ`, `VDS_min`, สถานะ (`valid` / `WARNING`) พร้อมหน่วย |
+| FR-04 | รัน acceptance cases ซ้ำ | ไม่มี | ตาราง J1–J6 แบบ Input → Expected → Observed → PASS/FAIL และ exit code 0 เฉพาะเมื่อผ่านทุกเคส |
 
-## Non-functional Requirements
+## Non-functional Requirements (ข้อกำหนดที่ไม่ใช่ฟังก์ชัน)
 
-| ID | Requirement |
-|----|-------------|
-| NFR-01 | Every numeric output and both plot axes show units; the unit contract is mA / kΩ / V everywhere. |
-| NFR-02 | Invalid parameters (`VP ≥ 0`, `VGS > 0`, `IDSS ≤ 0`, `VDD ≤ 0`, `RS ≤ 0`, `RD < 0`) produce a clear error and a non-zero exit code — never a plausible-looking result. |
-| NFR-03 | Deterministic, offline, Python standard library for computation plus matplotlib only for the plot. |
+| รหัส | ข้อกำหนด |
+|------|-----------|
+| NFR-01 | ตัวเลขทุกค่าและแกนทั้งสองของกราฟต้องแสดงหน่วย โดยใช้สัญญาหน่วย mA / kΩ / V ตลอดระบบ |
+| NFR-02 | พารามิเตอร์ที่ไม่ถูกต้อง (`VP ≥ 0`, `VGS > 0`, `IDSS ≤ 0`, `VDD ≤ 0`, `RS ≤ 0`, `RD < 0`, รวมถึงค่า `NaN`/`inf`) ต้องแจ้ง error ที่ชัดเจนและออกด้วย exit code ที่ไม่เป็นศูนย์ ห้ามแสดงผลลัพธ์ที่ดูเหมือนถูกต้อง |
+| NFR-03 | ผลลัพธ์ที่แน่นอน (deterministic) ไม่ต้องใช้อินเทอร์เน็ต ใช้ Python standard library คำนวณ และใช้ matplotlib เฉพาะสำหรับกราฟ |
 
-## Acceptance Criteria
+## Acceptance Criteria (เกณฑ์การยอมรับ)
 
-| Case | Input | Expected behavior |
+| เคส | ข้อมูลเข้า | พฤติกรรมที่คาดหวัง |
+|-----|------------------|---------------------|
+| AC-01 (J1) | `IDSS=8 mA, VP=−4 V, VGS=0 V` | `ID = 8.000 mA` (ที่ `VGS=0` สมการ Shockley ให้ค่า `IDSS`) |
+| AC-02 (J2) | ค่าเดิม, `VGS=VP=−4 V` | `ID = 0.000 mA`, ช่วง `cutoff` |
+| AC-03 (J3) | ค่าเดิม, `VGS=−2 V` | `ID = 2.000 mA` |
+| AC-04 (J4) | `VDD=15 V, RD=2 kΩ, RS=1 kΩ, IDSS=8 mA, VP=−4 V` | `IDQ=2.000 mA`, `VGSQ=−2.000 V`, `VDSQ=9.000 V`, สถานะ `valid` |
+| AC-05 (J5) | เหมือน J4 แต่ `VDD=6 V` | `IDQ=2.000 mA`, `VDSQ=0.000 V`, `VDS_min=2.000 V`, สถานะ `WARNING - model not applicable` |
+| AC-06 (J6) | `VGS=+0.5 V` หรือ `VP=+2 V` | เกิด validation error ไม่มีผลลัพธ์เป็นตัวเลข |
+| AC-07 | สร้างกราฟด้วยค่าเริ่มต้น | แกนชื่อ `VGS (V)` และ `ID (mA)` |
+
+## สัญญาข้อมูลเข้า/ออก (Input / Output Contract)
+
+| ชื่อ | หน่วย | ช่วง / วิธีจัดการ |
 |------|-------|-------------------|
-| AC-01 (J1) | `IDSS=8 mA, VP=−4 V, VGS=0 V` | `ID = 8.000 mA` (Shockley at `VGS=0` gives `IDSS`) |
-| AC-02 (J2) | same, `VGS=VP=−4 V` | `ID = 0.000 mA`, region `cutoff` |
-| AC-03 (J3) | same, `VGS=−2 V` | `ID = 2.000 mA` |
-| AC-04 (J4) | `VDD=15 V, RD=2 kΩ, RS=1 kΩ, IDSS=8 mA, VP=−4 V` | `IDQ=2.000 mA`, `VGSQ=−2.000 V`, `VDSQ=9.000 V`, status `valid` |
-| AC-05 (J5) | as J4 but `VDD=6 V` | `IDQ=2.000 mA`, `VDSQ=0.000 V`, `VDS_min=2.000 V`, status `WARNING — model not applicable` |
-| AC-06 (J6) | `VGS=+0.5 V` or `VP=+2 V` | validation error, no numeric result |
-| AC-07 | plot generated with defaults | axes labelled `VGS (V)` and `ID (mA)` |
-
-## Input / Output Contract
-
-| Name | Unit | Range / handling |
-|------|------|------------------|
 | `IDSS` | mA | `> 0` |
-| `VP` | V | `< 0` for N-channel JFET |
-| `VGS` | V | any real; `VP ≤ VGS ≤ 0` Shockley, `VGS ≤ VP` cutoff, `VGS > 0` error |
+| `VP` | V | `< 0` สำหรับ N-channel JFET |
+| `VGS` | V | จำนวนจริงใดก็ได้; `VP ≤ VGS ≤ 0` ใช้ Shockley, `VGS ≤ VP` คือ cutoff, `VGS > 0` คือ error |
 | `VDD` | V | `> 0` |
 | `RD` | kΩ | `≥ 0` |
 | `RS` | kΩ | `> 0` |
-| `ID` / `IDQ` | mA | result of Shockley / self-bias solve |
-| `VGSQ`, `VDQ`, `VSQ`, `VDSQ`, `VDS_min` | V | derived; `VDS_min = VGSQ − VP` |
-| status | text | `valid`, `cutoff`, or `WARNING — model not applicable` |
+| `ID` / `IDQ` | mA | ผลจากสมการ Shockley / การแก้สมการไบอัสเอง |
+| `VGSQ`, `VDQ`, `VSQ`, `VDSQ`, `VDS_min` | V | คำนวณต่อจากจุด Q; `VDS_min = VGSQ − VP` |
+| status | ข้อความ | `valid`, `cutoff` หรือ `WARNING - model not applicable` |
 
-Unit rule: `mA × kΩ = V`. No conversion is performed because both are used consistently; mixing A with kΩ is forbidden.
+กฎหน่วย: `mA × kΩ = V` ไม่มีการแปลงหน่วยเพราะใช้หน่วยสอดคล้องกันตลอดระบบ ห้ามนำ A ไปคูณกับ kΩ
 
 ## Architecture / Data Flow
 
 ```mermaid
 flowchart LR
-    A["User inputs<br/>CLI flags"] --> B["Validate<br/>units + ranges"]
-    B -->|"transfer"| C["Transfer Model<br/>ID = IDSS(1 - VGS/VP)^2<br/>cutoff / invalid"]
-    B -->|"bias"| D["Self-Bias Solver<br/>bisection on ID in [0, -VP/RS]<br/>VGS = -ID*RS"]
-    C --> E["Results<br/>table + labelled plot + status"]
+    A["ข้อมูลจากผู้ใช้<br/>CLI flags"] --> B["ตรวจสอบ<br/>หน่วย + ช่วงค่า"]
+    B -->|"transfer"| C["โมเดล Transfer<br/>ID = IDSS(1 - VGS/VP)^2<br/>cutoff / invalid"]
+    B -->|"bias"| D["ตัวแก้ Self-Bias<br/>bisection บน ID ใน [0, -VP/RS]<br/>VGS = -ID*RS"]
+    C --> E["ผลลัพธ์<br/>ตาราง + กราฟพร้อมหน่วย + สถานะ"]
     D --> E
-    E --> F["Student Verify<br/>docs/validation.md + --verify"]
+    E --> F["ให้นักศึกษาตรวจ<br/>docs/validation.md + verify"]
 ```
 
-| Module | Responsibility | Consumes | Produces |
-|--------|----------------|----------|----------|
-| `src/jfet_model.py` | validate params, `transfer_current`, `transfer_curve` | `IDSS`, `VP`, `VGS` | `ID` (mA), region string, list of samples |
-| `src/self_bias.py` | `solve_self_bias` with bounded bisection and saturation check | `VDD`, `RD`, `RS`, `IDSS`, `VP` | Q-point dict with units and status |
-| `jfet_cli.py` | argument parsing, validation errors, table/plot output, `--verify` | parsed CLI flags | printed tables, PNG, exit code |
+| โมดูล | หน้าที่ | รับอะไร | ส่งอะไร |
+|-------|--------|---------|---------|
+| `src/jfet_model.py` | ตรวจพารามิเตอร์, `transfer_current`, `transfer_curve` | `IDSS`, `VP`, `VGS` | `ID` (mA), ชื่อช่วงการทำงาน, รายการจุดตัวอย่าง |
+| `src/self_bias.py` | `solve_self_bias` ด้วย bisection แบบจำกัดช่วง + ตรวจภาวะอิ่มตัว | `VDD`, `RD`, `RS`, `IDSS`, `VP` | dict ของจุด Q พร้อมหน่วยและสถานะ |
+| `jfet_cli.py` | แยก arguments, แจ้ง error, แสดงตาราง/กราฟ, มีคำสั่งย่อย `verify` | flags ที่ parse แล้ว | ตารางที่พิมพ์, ไฟล์ PNG, exit code |
 
-## Design Decision
+## การตัดสินใจออกแบบ (Design Decision)
 
-I chose **bisection on `ID ∈ [0, −VP/RS]`** rather than the quadratic formula because that interval is exactly the physical region `VP ≤ VGS ≤ 0`. The function `f(ID) = IDSS(1 + ID·RS/VP)² − ID` is monotonically decreasing there, so the root is unique and the second (unphysical) algebraic root is excluded by construction. The transfer and self-bias code live in separate files so each can be checked with a hand calculation before the next is written.
+ผมเลือก **bisection บน `ID ∈ [0, −VP/RS]`** แทนการใช้สูตรกำลังสอง เพราะช่วงนี้ตรงกับบริเวณทางฟิสิกส์ `VP ≤ VGS ≤ 0` พอดี ฟังก์ชัน `f(ID) = IDSS(1 + ID·RS/VP)² − ID` มีค่าลดลงอย่างต่อเนื่องในช่วงนี้ จึงมีรากเพียงค่าเดียวและรากที่สองซึ่งเป็นไปไม่ได้ทางฟิสิกส์ถูกตัดออกโดยโครงสร้างของวิธีการ โค้ดส่วนถ่ายโอนและไบอัสเองแยกไฟล์กัน เพื่อให้ตรวจแต่ละส่วนด้วยการคำนวณมือได้ก่อนเขียนส่วนถัดไป
 
-## Out-of-Scope
+## สิ่งที่ไม่ทำ (Out-of-Scope)
 
-AC/small-signal analysis, MOSFETs, P-channel JFETs, web UI or Flask, ngspice, Playwright, GUI, temperature/device variation.
+การวิเคราะห์ AC/small-signal, MOSFET, JFET แบบ P-channel, Web UI หรือ Flask, ngspice, Playwright, GUI, ผลของอุณหภูมิและความคลาดเคลื่อนของอุปกรณ์
 
 - [x] Problem statement
-- [x] 3+ functional requirements with input/output
-- [x] 2+ non-functional requirements
-- [x] 4+ acceptance criteria with Input → Expected
-- [x] Out-of-scope list
-- [x] Input/Output contract with units and ranges
-- [x] Architecture diagram + module responsibilities
-- [x] `Design reviewed and approved by me` with reason
+- [x] Functional requirements อย่างน้อย 3 ข้อ พร้อม Input/Output
+- [x] Non-functional requirements อย่างน้อย 2 ข้อ
+- [x] Acceptance criteria อย่างน้อย 4 ข้อ แบบ Input → Expected
+- [x] รายการสิ่งที่ไม่ทำ
+- [x] สัญญา Input/Output พร้อมหน่วยและช่วงค่า
+- [x] แผนภาพ Architecture พร้อมหน้าที่ของแต่ละโมดูล
+- [x] `Design reviewed and approved by me` พร้อมเหตุผล
